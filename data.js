@@ -16,12 +16,16 @@
   ] };
 
   // 매장 좌표는 강남역에서 도보 3분·5분·9분이 되게 잡은 시험용 값이다.
+  // accept: 'manual' 은 결제 뒤 매장이 수락해야 주문이 확정되고, 'auto' 는 결제하면 바로 접수된다. prep 은 준비 시간(분).
   var STORES = [
-    { id: 1, name: '샘플와플 강남점', brand: '샘플와플', addr: '서울 강남구 강남대로 (시험용 주소)', tel: '02-0000-0001', hours: '09:00~21:00', open: true, packFee: 300, lat: 37.49866, lng: 127.03008 },
-    { id: 2, name: '샘플커피 강남역점', brand: '샘플커피', addr: '서울 강남구 테헤란로 (시험용 주소)', tel: '02-0000-0002', hours: '07:00~22:00', open: true, packFee: 0, lat: 37.49918, lng: 127.03178 },
-    { id: 3, name: '샘플커피 역삼점', brand: '샘플커피', addr: '서울 강남구 논현로 (시험용 주소)', tel: '02-0000-0003', hours: '08:00~20:00', open: false, packFee: 0, lat: 37.50022, lng: 127.03516 },
-    { id: 4, name: '샘플와플 홍대점', brand: '샘플와플', addr: '서울 마포구 양화로 (시험용 주소)', tel: '02-0000-0004', hours: '10:00~22:00', open: true, packFee: 300, lat: 37.559, lng: 126.9272 }
+    { id: 1, name: '샘플와플 강남점', brand: '샘플와플', addr: '서울 강남구 강남대로 (시험용 주소)', tel: '02-0000-0001', hours: '09:00~21:00', open: true, accept: 'manual', prep: 10, packFee: 300, lat: 37.49866, lng: 127.03008 },
+    { id: 2, name: '샘플커피 강남역점', brand: '샘플커피', addr: '서울 강남구 테헤란로 (시험용 주소)', tel: '02-0000-0002', hours: '07:00~22:00', open: true, accept: 'auto', prep: 5, packFee: 0, lat: 37.49918, lng: 127.03178 },
+    { id: 3, name: '샘플커피 역삼점', brand: '샘플커피', addr: '서울 강남구 논현로 (시험용 주소)', tel: '02-0000-0003', hours: '08:00~20:00', open: false, accept: 'manual', prep: 5, packFee: 0, lat: 37.50022, lng: 127.03516 },
+    { id: 4, name: '샘플와플 홍대점', brand: '샘플와플', addr: '서울 마포구 양화로 (시험용 주소)', tel: '02-0000-0004', hours: '10:00~22:00', open: true, accept: 'manual', prep: 10, packFee: 300, lat: 37.559, lng: 126.9272 }
   ];
+  // 매장이 이 시간 안에 수락하지 않으면 주문은 자동으로 취소되고 환불된다.
+  var ACCEPT_WAIT_MIN = 5;
+  function acceptLabel(store) { return store.accept === 'auto' ? '바로 접수' : '매장 확인 후 접수'; }
 
   // 글자로 받은 위치를 좌표로 바꾸는 표. 실제로는 역·동 이름 표나 주소 검색이 이 일을 한다.
   var PLACES = [
@@ -204,7 +208,8 @@
 
   root.ProtoData = {
     STORES: STORES, ITEMS: ITEMS, storeById: storeById, itemById: itemById, itemsOf: itemsOf, won: won,
-    RADIUS_M: RADIUS_M, locate: locate, searchItems: searchItems, searchStores: searchStores,
+    RADIUS_M: RADIUS_M, ACCEPT_WAIT_MIN: ACCEPT_WAIT_MIN, acceptLabel: acceptLabel,
+    locate: locate, searchItems: searchItems, searchStores: searchStores,
     unitPrice: unitPrice, lineAmount: lineAmount, optionText: optionText, sameLine: sameLine, addLine: addLine,
     cartCount: cartCount, cartAmount: cartAmount, packFee: packFee,
     encodeOrder: encodeOrder, decodeOrder: decodeOrder
