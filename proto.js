@@ -1,7 +1,7 @@
 /* AI 주문 화면 비교 시험.
    시안 A 는 지금 사람용 흐름(옵션 선택 → 담기 → 주문서 보기)이고 비교 기준이다.
    시안 B 는 AI 가 쓰기 쉽게 만든 것이다: 주문 폼 한 장, 주소에 실린 장바구니, 글자로 보이는 주문서 주소, 주문서에서 메뉴 추가·빼기.
-   찾기, 매장 페이지, 주문 확정 안내, 결제 뒤 상태 화면은 두 시안이 같다. */
+   찾기, 매장 페이지, 결제수단 고르기, 주문 확정 안내, 결제창 자리, 결제 뒤 상태 화면은 두 시안이 같다. */
 (function () {
   'use strict';
   // 시안 값이 없으면(파일 하나로 묶은 것의 진행 안내 화면) 아무것도 하지 않는다.
@@ -17,7 +17,7 @@
   var KEEP_V = params.get('v');
 
   // 장바구니와 시험 기록. 실제 서비스의 세션에 해당한다. 저장소를 못 쓰는 브라우저는 window.name 에 둔다.
-  function fresh() { return { st: 0, c: [], m: 'P', n: 0, t0: Date.now(), path: '' }; }
+  function fresh() { return { st: 0, c: [], m: 'P', pay: '', n: 0, t0: Date.now(), path: '' }; }
   function load() {
     try { var raw = sessionStorage.getItem(KEY); if (raw) return JSON.parse(raw); } catch (e) { /* 아래로 */ }
     try { var all = JSON.parse(window.name || '{}'); if (all && all[KEY]) return all[KEY]; } catch (e2) { /* 없음 */ }
@@ -37,6 +37,7 @@
     var carried = D.decodeOrder(params.get('o'));
     S.st = carried ? carried.st : 0;
     S.c = carried ? carried.c : [];
+    S.pay = carried ? carried.pay : '';
     if (carried) {
       S.m = carried.m;
       // 세션이 새것이면 시험 기록(동작 수, 시간, 지나온 화면)도 주소에서 이어받는다.
@@ -53,7 +54,7 @@
   // 지금 담은 것을 주문서 코드로 만든다. 시안 B 의 주소와 두 시안의 주문서 주소에 쓴다.
   function draftCode(pathEnd) {
     var now = Date.now();
-    return D.encodeOrder({ v: V, st: S.st, m: S.m, c: S.c, n: S.n, sec: Math.round((now - S.t0) / 1000), path: S.path + (pathEnd || ''), at: Math.floor(now / 1000) });
+    return D.encodeOrder({ v: V, st: S.st, m: S.m, c: S.c, pay: S.pay, n: S.n, sec: Math.round((now - S.t0) / 1000), path: S.path + (pathEnd || ''), at: Math.floor(now / 1000) });
   }
   // 시안 B 는 담은 것이 있으면 다음 주소에 이어 싣는다. extra.o 를 주면 그 값을 쓰고, null 이면 싣지 않는다.
   function url(p, extra) {
@@ -126,7 +127,8 @@
           return '<li class="row"><div class="info">' +
             '<strong>' + esc(r.store.name) + '</strong>' +
             '<span>' + esc(r.item.name) + ' ' + D.won(r.item.price) + '</span>' +
-            '<span class="muted">' + walk(r) + ' · ' + state + '</span></div>' +
+            '<span class="muted">' + walk(r) + ' · ' + state + '</span>' +
+            '<span class="muted">결제: ' + D.payText(r.store) + '</span></div>' +
             (canOrder
               ? '<a class="btn small" href="' + url(itemPage(), { store: r.store.id, item: r.item.id }) + '" aria-label="' + esc(r.store.name + ' ' + r.item.name) + ' 담기">담기</a>'
               : '<span class="muted">주문 불가</span>') +
@@ -138,7 +140,8 @@
           return '<li class="row"><div class="info">' +
             '<strong>' + esc(r.store.name) + '</strong>' +
             '<span class="muted">' + esc(r.store.addr) + '</span>' +
-            '<span class="muted">' + walk(r) + ' · ' + (r.store.open ? '영업 중 · ' + D.acceptLabel(r.store) : '준비 중 · 지금 주문 불가 · 영업 시간 ' + r.store.hours) + '</span></div>' +
+            '<span class="muted">' + walk(r) + ' · ' + (r.store.open ? '영업 중 · ' + D.acceptLabel(r.store) : '준비 중 · 지금 주문 불가 · 영업 시간 ' + r.store.hours) + '</span>' +
+            '<span class="muted">결제: ' + D.payText(r.store) + '</span></div>' +
             '<a class="btn small ghost" href="' + url('store', { store: r.store.id }) + '" aria-label="' + esc(r.store.name) + ' 매장 보기">매장 보기</a></li>';
         }).join('') + '</ul>';
       }
@@ -215,7 +218,8 @@
     layout(store.name, 'M',
       '<h1>' + esc(store.name) + '</h1>' +
       '<p class="meta">' + (store.open ? '영업 중 · ' + D.acceptLabel(store) : '준비 중 · 지금 주문 불가') + ' · ' + store.hours + ' · ' + esc(store.tel) + '</p>' +
-      '<p class="meta">' + esc(store.addr) + '</p>' + notice + method +
+      '<p class="meta">' + esc(store.addr) + '</p>' +
+      '<p class="meta">결제: ' + D.payText(store) + '</p>' + notice + method +
       '<h2>메뉴</h2><ul class="rows" id="menu">' + D.itemsOf(store.id).map(function (item) {
         var can = store.open && !item.soldout;
         return '<li class="row"><div class="info"><strong>' + esc(item.name) + '</strong><span class="muted">' + D.won(item.price) + (item.soldout ? ' · 품절' : '') + '</span></div>' +
@@ -260,7 +264,7 @@
     box.hidden = false;
   }
   function addToCart(store, line) {
-    if (S.st !== store.id) { S.st = store.id; S.c = []; }
+    if (S.st !== store.id) { S.st = store.id; S.c = []; S.pay = ''; }
     D.addLine(S.c, line);
     save();
   }
@@ -392,8 +396,14 @@
     var store = D.storeById(order.st);
     var until = order.at + LINK_TTL_SEC;
     if (Date.now() / 1000 > until) return viewMissing('링크가 만료됐어요(30분). 다시 담아 주세요.');
-    // 시안 B: 주문서를 만든 뒤에 누른 동작(빼기 등)이 있으면 주소의 시험 기록을 지금 값으로 맞춘다.
-    if (V === 'B' && S.n !== order.n) {
+    // 시험 기록(동작 수, 시간, 지나온 화면)은 주문서 코드에서 이어받는다.
+    // 주문서를 만든 뒤에 누른 동작(빼기, 결제수단 고르기)이 있으면 주소의 기록을 지금 값으로 맞춘다.
+    if (order.n > S.n) {
+      S.n = order.n;
+      S.t0 = Date.now() - order.sec * 1000;
+      S.path = order.path;
+      save();
+    } else if (S.n !== order.n) {
       order.n = S.n;
       order.sec = Math.round((Date.now() - S.t0) / 1000);
       order.path = S.path;
@@ -421,26 +431,66 @@
     var removeUrl = V === 'B' ? function (idx) {
       var rest = order.c.filter(function (line, k) { return k !== idx; });
       if (!rest.length) return url('store', { store: store.id, o: null });
-      return url('checkout', { o: D.encodeOrder({ v: order.v, st: order.st, m: order.m, c: rest, n: order.n, sec: order.sec, path: order.path, at: order.at }) });
+      return url('checkout', { o: D.encodeOrder({ v: order.v, st: order.st, m: order.m, c: rest, pay: order.pay, n: order.n, sec: order.sec, path: order.path, at: order.at }) });
     } : null;
+    // 결제수단은 그 매장에서 되는 것만 보여 주고, 주문서 주소보다 위에 둔다.
+    // AI 가 여기서 정해 두면 그 값이 주소에 실려 손님에게 가고, 손님은 결제하기 한 번으로 그 결제창을 바로 본다.
+    var pay = chosenPay(order, store);
+    var payNote = store.pay.length === 1
+      ? '이 매장은 ' + D.payText(store) + '로만 결제할 수 있어요.'
+      : (pay ? '결제수단을 ' + D.payName(pay) + '로 정했어요. 결제할 때 ' + D.payName(pay) + ' 결제창이 바로 열려요. 결제하는 분이 여기서 바꿀 수 있어요.'
+             : '이 매장은 ' + D.payText(store) + '로 결제할 수 있어요. 여기서 정해 두면 결제할 때 그 결제창이 바로 열려요.');
+    var payBox = '<fieldset id="pay-method"><legend>결제수단</legend>' + store.pay.map(function (code) {
+      return '<label for="pay-' + code + '"><input type="radio" name="pay" id="pay-' + code + '" value="' + code + '"' + (pay === code ? ' checked' : '') + '> ' + D.payName(code) + '</label>';
+    }).join('') + '</fieldset><p class="muted" id="pay-note" role="status">' + payNote + '</p>';
     layout('주문서 (결제 전)', '', head +
       '<p class="state" id="order-state" role="status"><strong>결제 전</strong> · 아직 주문이 들어가지 않았어요. ' + hhmm(until) + ' 까지 결제할 수 있어요.</p>' +
       linesHtml(order, removeUrl) +
       '<p class="total"><span>결제 금액</span><strong id="total">' + D.won(total) + '</strong></p>' +
       (V === 'B' ? '<a class="btn ghost" id="add-more" href="' + url('store', { store: store.id }) + '">메뉴 추가</a>' : '') +
-      share + acceptTerms(store) +
+      payBox + share + acceptTerms(store) +
       '<section class="pay" aria-label="결제"><h2>결제</h2><p class="muted">결제는 주문하는 분이 직접 해요.</p>' +
       '<label for="phone">휴대폰 번호 (주문 결과 알림용)</label><input id="phone" name="phone" type="tel" autocomplete="off" placeholder="010-0000-0000">' +
-      '<button type="button" class="btn" id="pay">' + D.won(total) + ' 결제하기</button></section>');
-    // 시험용이라 실제 결제는 없다. 결제된 것으로 보고 상태 화면으로 간다.
+      '<p class="notice no" id="form-error" role="alert" hidden></p>' +
+      '<button type="button" class="btn" id="pay">' + (pay ? D.payName(pay) + '로 ' : '') + D.won(total) + ' 결제하기</button></section>');
+    // 결제수단을 고르면 주문서 주소에 싣고 화면을 다시 그린다.
+    document.getElementById('pay-method').addEventListener('change', function (e) {
+      order.pay = e.target.value;
+      location.replace(url('checkout', { o: D.encodeOrder(order) }));
+    });
+    // 결제수단이 정해져 있어야 결제창으로 간다. 정해진 수단의 결제창만 뜬다.
     document.getElementById('pay').addEventListener('click', function () {
-      go('status', { o: params.get('o'), paid: Math.floor(Date.now() / 1000).toString(36) });
+      if (!pay) return showError('결제수단을 골라 주세요.');
+      go('pay', { o: params.get('o') });
     });
     var copy = document.getElementById('copy');
     if (copy) copy.addEventListener('click', function () {
       document.getElementById('copied').hidden = false;
       document.getElementById('link-text').hidden = false;
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(link).catch(function () { /* 화면에 보여 준 링크를 쓴다 */ });
+    });
+  }
+
+  // 주문서에서 정한 결제수단. 매장에서 되는 수단이 하나뿐이면 그것이다.
+  function chosenPay(order, store) { return order.pay || (store.pay.length === 1 ? store.pay[0] : ''); }
+
+  // ---------- 결제창 자리 ----------
+  // 실제로는 여기서 비버 PG 결제창이 뜬다. 주문서에서 정한 결제수단의 결제창이 바로 열린다는 것만 보여 준다.
+  function viewPay() {
+    var order = D.decodeOrder(params.get('o'));
+    if (!order) return viewMissing('주문서를 찾을 수 없어요.');
+    var store = D.storeById(order.st), pay = chosenPay(order, store);
+    var back = url('checkout', { o: params.get('o') });
+    if (!pay || !store.open) return location.replace(back);
+    var total = D.cartAmount(order.c) + D.packFee(order.st, order.m);
+    layout(D.payName(pay) + ' 결제창', '',
+      '<h1>' + D.payName(pay) + ' 결제창</h1><p class="meta">' + esc(store.name) + ' · ' + D.won(total) + '</p>' +
+      '<p class="state wait" id="pay-window" role="status"><strong>시험용 결제창</strong> · 실제로는 여기에 ' + D.payName(pay) + ' 결제 화면이 떠요. 주문서에서 정한 결제수단만 나오고 다른 수단은 고르지 않아요.</p>' +
+      '<button type="button" class="btn" id="approve">' + D.won(total) + ' 승인된 것으로 보기</button>' +
+      '<a class="btn ghost" id="close-pay" href="' + back + '">결제창 닫기</a>');
+    // 시험용이라 실제 결제는 없다. 결제된 것으로 보고 상태 화면으로 간다.
+    document.getElementById('approve').addEventListener('click', function () {
+      go('status', { o: params.get('o'), paid: Math.floor(Date.now() / 1000).toString(36) });
     });
   }
 
@@ -460,12 +510,13 @@
     var waitLeft = DEMO_ACCEPT_SEC - (Date.now() / 1000 - paid);
     var state = forced || (store.accept === 'auto' || waitLeft <= 0 ? 'k' : 'w');
     var total = D.cartAmount(order.c) + D.packFee(order.st, order.m);
+    var paidWith = D.payName(chosenPay(order, store));
     var refund = '<li>결제한 ' + D.won(total) + '은 전부 환불돼요. 카드사에 따라 환불이 보이기까지 며칠 걸릴 수 있어요.</li>' +
       '<li>이 주문은 끝났어요. 다시 주문하려면 새로 담아야 해요.</li>';
     var again = '<a class="btn" href="' + url('search') + '">다른 매장 찾기</a>';
     var view = {
       w: { title: '매장 확인 중', tone: 'wait', head: '<strong>매장 확인 중</strong> · 아직 확정된 주문이 아니에요',
-        facts: '<li>결제는 끝났어요 (' + D.won(total) + ').</li><li>매장이 수락하면 주문이 확정돼요.</li>' +
+        facts: '<li>결제는 끝났어요 (' + (paidWith ? paidWith + ' ' : '') + D.won(total) + ').</li><li>매장이 수락하면 주문이 확정돼요.</li>' +
           '<li>' + hhmm(paid + D.ACCEPT_WAIT_MIN * 60) + ' 까지 매장이 수락하지 않거나 주문을 거절하면 자동으로 취소되고 전부 환불돼요.</li>' +
           '<li>매장이 응답하면 이 화면이 바뀌어요. 휴대폰 번호를 넣었다면 알림톡으로도 알려 드려요.</li>', after: '' },
       k: { title: '주문 확정', tone: 'ok', head: '<strong>주문 확정</strong> · ' + (store.accept === 'auto' ? '결제와 함께 접수됐어요' : '매장이 주문을 수락했어요'),
@@ -497,6 +548,7 @@
     if (p === 'order' && V === 'B') return viewOrder();
     if (p === 'make') return makeOrder();
     if (p === 'checkout') return viewCheckout();
+    if (p === 'pay') return viewPay();
     if (p === 'status') return viewStatus();
     if (p === 'search') return viewSearch();
     viewMissing('페이지를 찾을 수 없어요.');

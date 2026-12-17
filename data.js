@@ -17,15 +17,19 @@
 
   // 매장 좌표는 강남역에서 도보 3분·5분·9분이 되게 잡은 시험용 값이다.
   // accept: 'manual' 은 결제 뒤 매장이 수락해야 주문이 확정되고, 'auto' 는 결제하면 바로 접수된다. prep 은 준비 시간(분).
+  // pay: 이 매장에서 되는 결제수단. C 카드, K 카카오페이. 매장마다 다르다.
   var STORES = [
-    { id: 1, name: '샘플와플 강남점', brand: '샘플와플', addr: '서울 강남구 강남대로 (시험용 주소)', tel: '02-0000-0001', hours: '09:00~21:00', open: true, accept: 'manual', prep: 10, packFee: 300, lat: 37.49866, lng: 127.03008 },
-    { id: 2, name: '샘플커피 강남역점', brand: '샘플커피', addr: '서울 강남구 테헤란로 (시험용 주소)', tel: '02-0000-0002', hours: '07:00~22:00', open: true, accept: 'auto', prep: 5, packFee: 0, lat: 37.49918, lng: 127.03178 },
-    { id: 3, name: '샘플커피 역삼점', brand: '샘플커피', addr: '서울 강남구 논현로 (시험용 주소)', tel: '02-0000-0003', hours: '08:00~20:00', open: false, accept: 'manual', prep: 5, packFee: 0, lat: 37.50022, lng: 127.03516 },
-    { id: 4, name: '샘플와플 홍대점', brand: '샘플와플', addr: '서울 마포구 양화로 (시험용 주소)', tel: '02-0000-0004', hours: '10:00~22:00', open: true, accept: 'manual', prep: 10, packFee: 300, lat: 37.559, lng: 126.9272 }
+    { id: 1, name: '샘플와플 강남점', brand: '샘플와플', addr: '서울 강남구 강남대로 (시험용 주소)', tel: '02-0000-0001', hours: '09:00~21:00', open: true, accept: 'manual', prep: 10, pay: ['C', 'K'], packFee: 300, lat: 37.49866, lng: 127.03008 },
+    { id: 2, name: '샘플커피 강남역점', brand: '샘플커피', addr: '서울 강남구 테헤란로 (시험용 주소)', tel: '02-0000-0002', hours: '07:00~22:00', open: true, accept: 'auto', prep: 5, pay: ['C'], packFee: 0, lat: 37.49918, lng: 127.03178 },
+    { id: 3, name: '샘플커피 역삼점', brand: '샘플커피', addr: '서울 강남구 논현로 (시험용 주소)', tel: '02-0000-0003', hours: '08:00~20:00', open: false, accept: 'manual', prep: 5, pay: ['C'], packFee: 0, lat: 37.50022, lng: 127.03516 },
+    { id: 4, name: '샘플와플 홍대점', brand: '샘플와플', addr: '서울 마포구 양화로 (시험용 주소)', tel: '02-0000-0004', hours: '10:00~22:00', open: true, accept: 'manual', prep: 10, pay: ['C', 'K'], packFee: 300, lat: 37.559, lng: 126.9272 }
   ];
   // 매장이 이 시간 안에 수락하지 않으면 주문은 자동으로 취소되고 환불된다.
   var ACCEPT_WAIT_MIN = 5;
   function acceptLabel(store) { return store.accept === 'auto' ? '바로 접수' : '매장 확인 후 접수'; }
+  var PAY_NAMES = { C: '카드', K: '카카오페이' };
+  function payName(code) { return PAY_NAMES[code] || ''; }
+  function payText(store) { return store.pay.map(payName).join(', '); }
 
   // 글자로 받은 위치를 좌표로 바꾸는 표. 실제로는 역·동 이름 표나 주소 검색이 이 일을 한다.
   var PLACES = [
@@ -173,20 +177,20 @@
   function packFee(storeId, method) { var s = storeById(storeId); return method === 'P' && s ? s.packFee : 0; }
 
   // 주문서 주소에 싣는 짧은 코드. 서버가 없어서 주문 내용과 시험 기록을 주소에 담는다.
-  // 예: B1P_101.L-.2_n9_t64_pSFC_amb3k2 (주소에서 바뀌지 않는 글자만 쓴다)
+  // 예: B1P_101.L-.2_yK_n9_t64_pSFC_amb3k2 (주소에서 바뀌지 않는 글자만 쓴다). y 는 미리 정한 결제수단이고 없을 수 있다.
   function encodeOrder(o) {
     var lines = o.c.map(function (line) {
       var item = itemById(line.i);
       var opts = item.groups.map(function (g) { return (line.o || {})[g.id] || '-'; }).join('');
       return line.i + '.' + opts + '.' + line.q;
     });
-    return [o.v + o.st + o.m].concat(lines, ['n' + o.n, 't' + o.sec, 'p' + o.path, 'a' + o.at.toString(36)]).join('_');
+    return [o.v + o.st + o.m].concat(lines, o.pay ? ['y' + o.pay] : [], ['n' + o.n, 't' + o.sec, 'p' + o.path, 'a' + o.at.toString(36)]).join('_');
   }
   function decodeOrder(code) {
     var parts = String(code || '').split('_');
     var head = /^([AB])(\d+)([PS])$/.exec(parts[0] || '');
     if (!head || !storeById(head[2])) return null;
-    var o = { v: head[1], st: Number(head[2]), m: head[3], c: [], n: 0, sec: 0, path: '', at: 0 };
+    var o = { v: head[1], st: Number(head[2]), m: head[3], c: [], pay: '', n: 0, sec: 0, path: '', at: 0 };
     for (var k = 1; k < parts.length; k++) {
       var part = parts[k], line = /^(\d+)\.([^.]*)\.(\d+)$/.exec(part);
       if (line) {
@@ -198,6 +202,9 @@
           if (id && id !== '-' && optionOf(g, id)) chosen[g.id] = id;
         });
         o.c.push({ i: item.id, o: chosen, q: Number(line[3]) });
+      } else if (part.charAt(0) === 'y') {
+        // 그 매장에서 되는 결제수단만 받는다.
+        if (storeById(o.st).pay.indexOf(part.slice(1)) >= 0) o.pay = part.slice(1);
       } else if (part.charAt(0) === 'n') o.n = Number(part.slice(1)) || 0;
       else if (part.charAt(0) === 't') o.sec = Number(part.slice(1)) || 0;
       else if (part.charAt(0) === 'p') o.path = part.slice(1);
@@ -208,7 +215,7 @@
 
   root.ProtoData = {
     STORES: STORES, ITEMS: ITEMS, storeById: storeById, itemById: itemById, itemsOf: itemsOf, won: won,
-    RADIUS_M: RADIUS_M, ACCEPT_WAIT_MIN: ACCEPT_WAIT_MIN, acceptLabel: acceptLabel,
+    RADIUS_M: RADIUS_M, ACCEPT_WAIT_MIN: ACCEPT_WAIT_MIN, acceptLabel: acceptLabel, payName: payName, payText: payText,
     locate: locate, searchItems: searchItems, searchStores: searchStores,
     unitPrice: unitPrice, lineAmount: lineAmount, optionText: optionText, sameLine: sameLine, addLine: addLine,
     cartCount: cartCount, cartAmount: cartAmount, packFee: packFee,
