@@ -91,28 +91,29 @@
 
   // ---------- 찾기 ----------
   function viewSearch() {
-    var q = (params.get('q') || '').trim(), near = (params.get('near') || '').trim();
-    // 위치는 글자(near)나 좌표(lat, lng)로 받는다. 좌표가 있으면 좌표가 기준이다.
+    var q = (params.get('q') || '').trim(), coord = (params.get('coord') || '').trim();
+    // 위치는 좌표로만 받는다. 주소 값(lat, lng)이나, 위치 칸에 쓴 "위도, 경도"(coord)다.
     var lat = (params.get('lat') || '').trim(), lng = (params.get('lng') || '').trim();
-    var where = D.locate(near, lat, lng);
+    var where = D.locate(coord, lat, lng);
     var itemRows = q && where.ok ? D.searchItems(q, where) : [];
     var storeRows = where.ok ? D.searchStores(q, where) : [];
     var tab = params.get('tab') || (itemRows.length || !storeRows.length ? 'item' : 'store');
     var result = '';
-    function tabUrl(name) { return url('search', { q: q, near: near, lat: lat, lng: lng, tab: name }); }
+    function tabUrl(name) { return url('search', { q: q, coord: coord, lat: lat, lng: lng, tab: name }); }
     function walk(r) { return '도보 ' + r.minutes + '분 (약 ' + r.meters + 'm)'; }
 
     if (!q && where.reason === 'none') {
-      result = '<p class="hint">상품 이름(예: 아아)과 위치(예: 강남역)를 넣어 주세요.</p>';
+      result = '<p class="hint">상품 이름(예: 아아)과 위치 좌표(예: 37.4979, 127.0276)를 넣어 주세요.</p>';
     } else if (where.reason === 'none') {
-      result = '<p class="notice" role="status">어느 근처에서 찾을까요? 위치를 역이나 동 이름, 또는 좌표로 입력해 주세요.</p>';
+      result = '<p class="notice" role="status">어느 근처에서 찾을까요? 위치를 좌표(위도, 경도)로 입력해 주세요. 예: 37.4979, 127.0276</p>';
     } else if (where.reason === 'badcoord') {
       result = '<p class="notice" role="status">좌표를 확인해 주세요. 위도는 -90~90, 경도는 -180~180 이고 둘 다 있어야 해요.</p>';
-    } else if (where.reason === 'unknown') {
-      result = '<p class="notice" role="status">"' + esc(near) + '" 근처에서는 주문할 수 있는 매장을 찾지 못했어요. 역이나 동 이름, 또는 좌표로 다시 입력해 주세요.</p>';
+    } else if (where.reason === 'text') {
+      result = '<p class="notice" role="status">"' + esc(coord) + '"은(는) 좌표가 아니에요. 위치는 좌표(위도, 경도)로만 받아요. 역이나 동 이름은 좌표로 바꿔서 넣어 주세요. 예: 37.4979, 127.0276</p>';
     } else {
       result =
-        '<p class="basis" id="basis">' + esc(where.label) + ' 기준 · 반경 ' + (D.RADIUS_M / 1000) + 'km</p>' +
+        // 서버는 좌표가 틀렸는지 알 수 없다. 기준 좌표와 매장 주소를 글자로 보여 줘서 AI 가 손님이 말한 곳과 맞는지 보게 한다.
+        '<p class="basis" id="basis">기준 좌표 ' + esc(where.label) + ' · 반경 ' + (D.RADIUS_M / 1000) + 'km</p>' +
         '<nav class="tabs" aria-label="결과 종류">' +
         '<a href="' + tabUrl('item') + '"' + (tab === 'item' ? ' aria-current="page"' : '') + '>상품 ' + itemRows.length + '곳</a>' +
         '<a href="' + tabUrl('store') + '"' + (tab === 'store' ? ' aria-current="page"' : '') + '>매장 ' + storeRows.length + '곳</a>' +
@@ -127,6 +128,7 @@
           return '<li class="row"><div class="info">' +
             '<strong>' + esc(r.store.name) + '</strong>' +
             '<span>' + esc(r.item.name) + ' ' + D.won(r.item.price) + '</span>' +
+            '<span class="muted">' + esc(r.store.addr) + '</span>' +
             '<span class="muted">' + walk(r) + ' · ' + state + '</span>' +
             '<span class="muted">결제: ' + D.payText(r.store) + '</span></div>' +
             (canOrder
@@ -155,36 +157,27 @@
       (V === 'B' && S.c.length ? '<input type="hidden" name="o" value="' + esc(draftCode()) + '">' : '') +
       '<label for="q">상품이나 매장 이름</label>' +
       '<input id="q" name="q" type="text" autocomplete="off" placeholder="예: 아아, 와플, 샘플커피" value="' + esc(q) + '">' +
-      '<label for="near">위치 (역, 동, 주소 또는 좌표)</label>' +
-      '<input id="near" name="near" type="text" autocomplete="off" placeholder="예: 강남역 또는 37.4979, 127.0276" value="' + esc(near) + '">' +
+      '<label for="coord">위치 좌표 (위도, 경도)</label>' +
+      '<input id="coord" name="coord" type="text" autocomplete="off" placeholder="예: 37.4979, 127.0276" aria-describedby="coord-help" value="' + esc(coord || (lat && lng ? lat + ', ' + lng : '')) + '">' +
+      // AI 의 브라우저가 주는 위치는 손님 위치가 아니어서 "내 위치" 버튼은 두지 않는다.
+      '<p class="hint" id="coord-help">역이나 동 이름은 받지 않아요. 손님이 말한 곳을 좌표로 바꿔 넣어 주세요. 모르는 곳이면 짐작하지 말고 손님에게 가까운 역을 물어보세요.</p>' +
       '<input type="hidden" id="lat" name="lat" value="' + esc(lat) + '">' +
       '<input type="hidden" id="lng" name="lng" value="' + esc(lng) + '">' +
       // 버튼 이름은 화면에서 하나뿐이어야 한다. "찾기"였을 때 AI 가 글자로 버튼을 찾다가 제목("주문할 곳 찾기")을 눌렀다.
       '<button type="submit" class="btn">검색</button>' +
-      // "내 위치로 찾기"는 시안 A 에만 둔다. AI 의 브라우저가 주는 위치는 손님 위치가 아니어서 엉뚱한 곳을 찾게 된다.
-      (V === 'A' ? '<button type="button" class="btn ghost" id="locate">내 위치로 찾기</button>' +
-        '<p class="notice" id="locate-note" role="status" hidden></p>' : '') +
       '</form>' + result);
 
     var form = document.getElementById('search-form'), fields = form.elements;
-    // 위치 칸을 고치면 앞서 받은 좌표는 버린다.
-    fields.near.addEventListener('input', function () { fields.lat.value = ''; fields.lng.value = ''; });
-    // 빈 위치 값은 주소에 싣지 않는다.
+    // 위치 칸에 쓴 좌표는 주소의 lat, lng 로 옮겨 싣는다. 좌표가 아닌 글자는 그대로 실어서 안내를 보여 준다.
     form.addEventListener('submit', function () {
-      [fields.near, fields.lat, fields.lng].forEach(function (field) { field.disabled = !field.value.trim(); });
+      var typed = D.locate(fields.coord.value, '', '');
+      fields.lat.value = typed.ok ? typed.latText : '';
+      fields.lng.value = typed.ok ? typed.lngText : '';
+      fields.coord.disabled = typed.ok || !fields.coord.value.trim();
+      fields.lat.disabled = fields.lng.disabled = !typed.ok;
     });
-    // 위치 권한은 이 버튼을 눌렀을 때만 묻는다.
-    if (V === 'A') document.getElementById('locate').addEventListener('click', function () {
-      var note = document.getElementById('locate-note');
-      function fail() {
-        note.textContent = '위치를 가져오지 못했어요. 역이나 동 이름, 또는 좌표로 입력해 주세요.';
-        note.hidden = false;
-      }
-      if (!navigator.geolocation) return fail();
-      navigator.geolocation.getCurrentPosition(function (pos) {
-        go('search', { q: fields.q.value.trim(), lat: pos.coords.latitude.toFixed(5), lng: pos.coords.longitude.toFixed(5) });
-      }, fail, { timeout: 8000, maximumAge: 60000 });
-    });
+    // 뒤로 가기로 이 화면이 되살아나면 제출할 때 꺼 둔 칸을 다시 켠다.
+    window.addEventListener('pageshow', function () { fields.coord.disabled = fields.lat.disabled = fields.lng.disabled = false; });
   }
 
   // ---------- 매장 페이지 ----------

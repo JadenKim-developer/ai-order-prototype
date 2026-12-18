@@ -31,12 +31,6 @@
   function payName(code) { return PAY_NAMES[code] || ''; }
   function payText(store) { return store.pay.map(payName).join(', '); }
 
-  // 글자로 받은 위치를 좌표로 바꾸는 표. 실제로는 역·동 이름 표나 주소 검색이 이 일을 한다.
-  var PLACES = [
-    { name: '강남역', keys: ['강남'], lat: 37.4979, lng: 127.0276 },
-    { name: '역삼역', keys: ['역삼'], lat: 37.5006, lng: 127.0364 },
-    { name: '홍대입구역', keys: ['홍대', '홍익'], lat: 37.5572, lng: 126.9245 }
-  ];
   var RADIUS_M = 1500;
   var WALK_M_PER_MIN = 80;
 
@@ -75,30 +69,28 @@
     var a = Math.sin(h1) * Math.sin(h1) + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(h2) * Math.sin(h2);
     return 2 * 6371008.8 * Math.asin(Math.min(1, Math.sqrt(a)));
   }
-  function point(lat, lng, label) {
-    var la = Number(lat), lo = Number(lng);
-    if (String(lat).trim() === '' || String(lng).trim() === '' || !isFinite(la) || !isFinite(lo) || Math.abs(la) > 90 || Math.abs(lo) > 180) {
+  // 좌표는 "37.4979" 같은 소수로만 받는다. 1e-7 같은 표기는 위치 칸에 다시 실었을 때 읽지 못해서 받지 않는다.
+  var DECIMAL = /^-?\d+(?:\.\d+)?$/;
+  function point(lat, lng) {
+    var latText = String(lat).trim(), lngText = String(lng).trim();
+    var la = Number(latText), lo = Number(lngText);
+    if (!DECIMAL.test(latText) || !DECIMAL.test(lngText) || Math.abs(la) > 90 || Math.abs(lo) > 180) {
       return { ok: false, reason: 'badcoord' };
     }
-    return { ok: true, lat: la, lng: lo, label: label || '좌표 ' + la.toFixed(5) + ', ' + lo.toFixed(5) };
+    // latText, lngText 는 받은 글자 그대로다. 주소에 다시 실을 때 쓴다.
+    return { ok: true, lat: la, lng: lo, latText: latText, lngText: lngText, label: la.toFixed(5) + ', ' + lo.toFixed(5) };
   }
 
-  // 찾을 기준 위치를 정한다. 좌표 값(lat, lng)이 있으면 그것을 쓰고, 없으면 위치 칸의 글자를 본다.
-  // 위치 칸에는 "강남역" 같은 이름이나 "37.4979, 127.0276" 같은 좌표를 쓸 수 있다.
-  function locate(near, lat, lng) {
+  // 찾을 기준 위치를 정한다. 위치는 좌표로만 받는다. 주소 값(lat, lng)이 있으면 그것을 쓰고, 없으면 위치 칸에 쓴 "37.4979, 127.0276"을 읽는다.
+  // "강남역" 같은 이름은 받지 않는다. 손님이 말한 곳을 좌표로 바꾸는 일은 AI 가 한다.
+  function locate(coord, lat, lng) {
     lat = String(lat == null ? '' : lat).trim();
     lng = String(lng == null ? '' : lng).trim();
-    near = String(near == null ? '' : near).trim();
+    coord = String(coord == null ? '' : coord).trim();
     if (lat || lng) return point(lat, lng);
-    if (!near) return { ok: false, reason: 'none' };
-    var typed = /^(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)$/.exec(near);
-    if (typed) return point(typed[1], typed[2]);
-    var n = norm(near);
-    for (var k = 0; k < PLACES.length; k++) {
-      var place = PLACES[k];
-      if (place.keys.some(function (key) { return n.indexOf(key) >= 0; })) return point(place.lat, place.lng, place.name);
-    }
-    return { ok: false, reason: 'unknown' };
+    if (!coord) return { ok: false, reason: 'none' };
+    var typed = /^(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)$/.exec(coord);
+    return typed ? point(typed[1], typed[2]) : { ok: false, reason: 'text' };
   }
 
   // 이름이 같으면 100, 유사어 90, 앞부분 80, 포함 60. 문서의 메뉴 검색 규칙을 줄인 것이다.
