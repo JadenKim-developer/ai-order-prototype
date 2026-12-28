@@ -12,6 +12,8 @@
   var CART_KEY = 'bwc-cart';
   var METHODS = ['pickup', 'dine_in'];
   var PHONE = /^01[016789]-?\d{3,4}-?\d{4}$/;
+  function digits(text) { return String(text || '').replace(/[\s-]/g, ''); }
+  function dashed(d) { return d.slice(0, 3) + '-' + d.slice(3, d.length - 4) + '-' + d.slice(-4); }
 
   function esc(s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function url(params) {
@@ -350,13 +352,13 @@
     var restore = Q.get('restore');
     if (restore) {
       var old = D.decodeOrder(restore);
-      if (old) saveCart({ s: old.s, m: old.m, c: old.c });
+      if (old) saveCart({ s: old.s, m: old.m, c: old.c, p: old.p ? dashed(old.p) : '' });
       location.replace(url({ p: 'cart' }));
       return;
     }
     renderCart([]);
   }
-  function renderCart(reasons) {
+  function renderCart(reasons, phoneError) {
     var cart = loadCart(), s = D.storeById(cart.s);
     if (!s || !cart.c.length) {
       show(header('장바구니', url({ p: 'search' })) + '<div class="pad center"><p class="big">장바구니가 비어 있어요</p><a class="btn line" href="' + url({ p: 'search' }) + '">매장 찾기로 가기</a></div>');
@@ -379,8 +381,14 @@
     });
     html += '</ul><div class="pad"><a class="btn line sm" href="' + back + '">메뉴 더 담기</a></div><div class="gap"></div>'
       + '<div class="pad"><p class="kv tot"><span>주문 금액 (예상)</span><b>' + won(D.amount(cart.c, cart.m)) + '</b></p><p class="d">포장비와 할인은 주문서를 만들 때 정해져요.</p></div>'
+      // AI 가 채팅으로 물어 넣은 번호가, 손님이 다른 기기에서 결제 링크를 열어도 이어지게 주문서에 싣는다
+      + '<div class="gap"></div><div class="pad"><label class="h5" for="f-cphone">손님 휴대폰 번호<span class="d">선택</span></label>'
+      + '<p class="d">손님에게 물어서 넣어 주세요. 넣으면 결제 화면에 미리 채워져요. 비워 두면 손님이 결제 화면에서 넣어요.</p>'
+      + '<input class="inp" id="f-cphone" type="tel" inputmode="tel" placeholder="010-0000-0000" value="' + esc(cart.p || '') + '" autocomplete="off">'
+      + '<p class="ferr" id="cphone-err"' + (phoneError ? '' : ' hidden') + '>휴대폰 번호를 다시 확인해 주세요. 예: 010-1234-5678</p></div>'
       + '<div class="ft"><button class="btn pri" type="button" id="order">' + D.count(cart.c) + '개 주문하기</button></div>';
     show(html);
+    document.getElementById('f-cphone').addEventListener('input', function (e) { var c = loadCart(); c.p = e.target.value; saveCart(c); });
     var change = function (attr, fn) {
       Array.prototype.forEach.call(app.querySelectorAll('[' + attr + ']'), function (b) {
         b.addEventListener('click', function () { var c = loadCart(); fn(c, Number(b.getAttribute(attr))); saveCart(c); renderCart([]); });
@@ -391,9 +399,12 @@
     change('data-del', function (c, i) { c.c.splice(i, 1); });
     document.getElementById('order').addEventListener('click', function () {
       var c = loadCart(), store = D.storeById(c.s);
+      var phone = digits(c.p);
+      if (phone && !PHONE.test(phone)) { renderCart([], true); document.getElementById('cphone-err').scrollIntoView({ block: 'center' }); return; }
       var why = D.checkOrder(store, c.m, c.c);
       if (why.length) { renderCart(why); return; }
       var order = { id: Math.random().toString(36).slice(2, 10), s: c.s, m: c.m, c: c.c, t: Date.now() };
+      if (phone) order.p = phone;
       if (KEEP.from) order.f = KEEP.from;
       if (KEEP.ticket) order.k = KEEP.ticket;
       saveCart({ s: '', m: '', c: [] });
@@ -437,7 +448,8 @@
       + '<div class="pad"><h2 class="h5">결제 링크</h2><p class="urlbig" id="pay-link">' + esc(link) + '</p>' + copyButton('copy-link', link, '링크 복사')
       + '<p class="dead"><b>' + clock(o.t + D.LINK_TTL_MS) + '까지</b> 결제해야 해요.</p>'
       + '<p class="guide">손님이 이 화면을 보고 있으면 아래 <b>결제 화면 열기</b>를 누르세요. 아니면 위 링크를 손님에게 보내 주세요.</p></div><div class="gap"></div>'
-      + '<div class="pad"><h2 class="h5">주문 내용</h2><p class="sub">' + esc(t.store.name) + ' · ' + D.METHOD_LONG[o.m] + '</p>' + itemRows(o) + amountRows(t, '결제할 금액') + '</div>'
+      + '<div class="pad"><h2 class="h5">주문 내용</h2><p class="sub">' + esc(t.store.name) + ' · ' + D.METHOD_LONG[o.m] + '</p>' + itemRows(o) + amountRows(t, '결제할 금액')
+      + (o.p ? '<p class="kv"><span>손님 휴대폰 번호</span><b>' + dashed(o.p) + '</b></p>' : '<p class="d">휴대폰 번호는 손님이 결제 화면에서 넣어요.</p>') + '</div>'
       + '<div class="ft two"><a class="btn line" href="' + url({ p: 'cart', restore: code }) + '">메뉴 고치기</a><a class="btn pri" href="' + payUrl(code) + '">결제 화면 열기</a></div>');
     bindCopy();
   }
@@ -483,8 +495,9 @@
       + '<p class="big">' + esc(t.store.name) + '</p><p class="mth">' + D.METHOD_LONG[o.m] + '</p></div><div class="gap"></div>'
       + '<div class="pad"><h2 class="h5">주문 내역</h2>' + itemRows(o) + '</div><div class="gap"></div>'
       + '<div class="pad"><h2 class="h5">결제 금액</h2>' + amountRows(t, '총 결제 금액') + '</div><div class="gap"></div>'
-      + '<div class="pad"><label class="h5" for="f-phone">휴대폰 번호<span class="req">필수</span></label><p class="d">매장이 주문을 확인할 때 연락하는 번호예요. 손님이 직접 넣어 주세요.</p>'
-      + '<input class="inp" id="f-phone" name="phone" type="tel" inputmode="tel" placeholder="010-0000-0000" value="' + esc(draft.phone || '') + '" autocomplete="tel">'
+      + '<div class="pad"><label class="h5" for="f-phone">휴대폰 번호<span class="req">필수</span></label><p class="d">'
+      + (o.p && !draft.phone ? '주문할 때 받은 번호예요. 맞는지 확인하고, 다르면 고쳐 주세요.' : '매장이 주문을 확인할 때 연락하는 번호예요. 손님 본인의 번호를 넣어 주세요.') + '</p>'
+      + '<input class="inp" id="f-phone" name="phone" type="tel" inputmode="tel" placeholder="010-0000-0000" value="' + esc(draft.phone || (o.p ? dashed(o.p) : '')) + '" autocomplete="tel">'
       + '<p class="ferr" id="phone-err" hidden></p></div><div class="gap"></div>'
       + '<fieldset class="pad grp"><legend class="h5">결제수단<span class="req">필수</span></legend>' + pays + '<p class="d">카드사와 할부는 결제창에서 골라요.</p></fieldset><div class="gap"></div>'
       + '<div class="pad"><div class="orow"><label for="f-agree"><input type="checkbox" id="f-agree" name="agree"> 주문 내용을 확인했고 약관에 동의합니다.</label></div>'
