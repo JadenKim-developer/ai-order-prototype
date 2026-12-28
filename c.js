@@ -36,6 +36,10 @@
     var d = new Date(ms), h = d.getHours(), m = d.getMinutes();
     return (h < 12 ? '오전 ' : '오후 ') + (h % 12 === 0 ? 12 : h % 12) + ':' + (m < 10 ? '0' : '') + m;
   }
+  function stamp(ms) {
+    var d = new Date(ms), two = function (n) { return (n < 10 ? '0' : '') + n; };
+    return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + ' ' + two(d.getHours()) + ':' + two(d.getMinutes());
+  }
   function show(html) { app.innerHTML = html + '<p class="testnote">시험용 화면입니다. 실제 주문과 결제는 일어나지 않습니다.</p>'; window.scrollTo(0, 0); }
   function header(title, back) {
     return '<header class="hd">' + (back ? '<a class="l" href="' + back + '">← 뒤로</a>' : '') + '<h1>' + esc(title) + '</h1>'
@@ -440,10 +444,11 @@
 
   // ---------- ⑥ 결제, ⑦ 주문 상세
   function orderState(o) { return read('bwc-order-' + o.id); }
+  var REJECT_AFTER_MS = 15000;
   function stageOf(o, st) {
-    var sec = (Date.now() - st.paidAt) / 1000, store = D.storeById(o.s);
-    if (store.rejects) return sec < 15 ? 'received' : 'rejected';
-    return sec < 20 ? 'received' : sec < 60 ? 'preparing' : sec < 120 ? 'ready' : 'completed';
+    var ms = Date.now() - st.paidAt, store = D.storeById(o.s);
+    if (store.rejects) return ms < REJECT_AFTER_MS ? 'received' : 'rejected';
+    return ms < 20000 ? 'received' : ms < 60000 ? 'preparing' : ms < 120000 ? 'ready' : 'completed';
   }
   function payPage() {
     var code = Q.get('c') || '', o = orderOf();
@@ -514,10 +519,13 @@
     show(plainHeader('주문 상세')
       + '<div class="pad"><p class="stage" id="stage">' + STAGE[stage][0] + '</p><p class="mth">' + D.METHOD_NAMES[o.m] + '주문</p><p class="sub">' + sub + '</p>'
       + '<p class="big">' + esc(t.store.name) + '</p><p class="wait">대기번호 #' + st.waitNo + '</p>'
+      + (rejected ? '' : '<p class="kv"><span>주문일시</span><b>' + stamp(st.paidAt) + '</b></p>')
       + '<p class="kv"><span>주문번호</span><b>' + st.orderNo + '</b></p>'
-      + (rejected ? '<p class="kv"><span>거절 사유</span><b>재료가 떨어졌어요</b></p>' : '') + '</div><div class="gap"></div>'
+      + (rejected ? '<p class="kv"><span>거절일시</span><b>' + stamp(st.paidAt + REJECT_AFTER_MS) + '</b></p><p class="kv"><span>거절 사유</span><b>재료가 떨어졌어요</b></p>' : '')
+      + '</div><div class="gap"></div>'
       + '<div class="pad"><h2 class="h5">주문 내역</h2>' + itemRows(o, rejected) + '</div><div class="gap"></div>'
-      + '<div class="pad">' + amountRows(t, rejected ? '결제 취소' : '총 결제 금액', rejected) + (rejected ? '<p class="kv"><span>환불</span><b class="ok">환불 완료</b></p>' : '') + '</div>');
+      + '<div class="pad">' + amountRows(t, rejected ? '결제 취소' : '총 결제 금액', rejected) + (rejected ? '<p class="kv"><span>환불</span><b class="ok">환불 완료</b></p>' : '') + '</div>'
+      + '<div class="gap"></div><div class="pad"><p class="kv"><span>결제 수단</span><b>' + (D.PAY_NAMES[st.pay] || D.PAY_NAMES.card) + '</b></p></div>');
     // 실제 화면은 5~10초마다 서버에 다시 묻는다. 여기서는 시간이 지나면 단계가 넘어간다. 단계가 바뀔 때만 다시 그린다
     if (stage === 'completed' || stage === 'rejected') return;
     var timer = setInterval(function () {
